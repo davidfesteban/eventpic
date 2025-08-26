@@ -1,0 +1,51 @@
+# Caddy reverse proxy for Eventpic (prod profile)
+#
+# Notes:
+# - Point your DNS A/AAAA records for example.com and *.example.com to this host.
+# - This Caddyfile proxies both root domain and any subdomain to the Spring Boot app.
+# - TLS certificates will be obtained automatically by Caddy when DNS is set correctly.
+# - Adjust domains below to your real domain before using in production.
+
+{
+  # Optional: set your email for Let's Encrypt notifications
+  # email you@example.com
+
+  # Increase timeouts for large uploads/downloads
+  servers {
+    timeouts {
+      read_body 120s
+      read_header 30s
+      write 120s
+      idle 120s
+    }
+  }
+}
+
+example.com, *.example.com {
+  encode zstd gzip
+
+  @static {
+    path *.css *.js *.png *.jpg *.jpeg *.webp *.svg *.ico *.gif *.mp4 *.webm *.txt *.json *.woff *.woff2
+  }
+  handle @static {
+    # Let app serve static assets as usual; Caddy just passes through
+    reverse_proxy {env.APP_UPSTREAM}
+  }
+
+  # Proxy everything to the Spring Boot app
+  reverse_proxy {env.APP_UPSTREAM}
+
+  # Security headers
+  header {
+    X-Content-Type-Options nosniff
+    X-Frame-Options DENY
+    Referrer-Policy no-referrer-when-downgrade
+    Permissions-Policy "camera=(), microphone=(), geolocation=()"
+    Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+  }
+}
+
+# For local non-TLS testing (optional), you could run Caddy with:
+# :80 {
+#   reverse_proxy {env.APP_UPSTREAM}
+# }

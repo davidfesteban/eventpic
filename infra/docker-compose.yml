@@ -1,0 +1,82 @@
+version: "3.9"
+
+# Eventpic Infra - Docker Compose
+# Services:
+# - mongo: MongoDB datastore
+# - minio: S3-compatible object storage (private buckets)
+# - app: Spring Boot API + static frontend
+# - caddy (prod profile): TLS termination and reverse proxy
+#
+# Usage:
+# - Dev:    docker compose up --build
+# - Prod:   docker compose --profile prod up --build -d
+#
+# Configure secrets/overrides with an .env file in this folder (see .env.example).
+
+services:
+  mongo:
+    image: mongo:7
+    container_name: eventpic-mongo
+    restart: unless-stopped
+    ports:
+      - "27017:27017" # expose for local dev tools; remove in prod
+    volumes:
+      - mongo-data:/data/db
+
+  minio:
+    image: minio/minio:latest
+    container_name: eventpic-minio
+    command: server /data --console-address ":9001"
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER:-minioadmin}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:-minioadmin}
+    ports:
+      - "9000:9000"  # S3 API
+      - "9001:9001"  # MinIO Console (dev only)
+    volumes:
+      - minio-data:/data
+    restart: unless-stopped
+
+  app:
+    build:
+      context: ..
+      dockerfile: eventpic/Dockerfile
+    container_name: eventpic-app
+    depends_on:
+      - mongo
+      - minio
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - SERVER_PORT=8080
+      # MongoDB
+      - SPRING_DATA_MONGODB_URI=${SPRING_DATA_MONGODB_URI:-mongodb://mongo:27017/eventpic}
+      # MinIO (to be used by the application)
+      - MINIO_ENDPOINT=http://minio:9000
+      - MINIO_ACCESS_KEY=${MINIO_ROOT_USER:-minioadmin}
+      - MINIO_SECRET_KEY=${MINIO_ROOT_PASSWORD:-minioadmin}
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2.8
+    container_name: eventpic-caddy
+    profiles: ["prod"]
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - APP_UPSTREAM=app:8080
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+
+volumes:
+  mongo-data:
+  minio-data:
+  caddy-data:
+  caddy-config:
